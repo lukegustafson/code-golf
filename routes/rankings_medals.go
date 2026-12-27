@@ -40,17 +40,10 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 		Type:    param(r, "type"),
 	}
 
-	// aiFilter is nil for "Both", true for "AI Only", false for "Human Only".
-	var aiFilter *bool
-
 	switch data.AI {
 	case "":
 		data.AI = "all"
-	case "human":
-		aiFilter = new(false)
-	case "ai":
-		aiFilter = new(true)
-	case "all":
+	case "all", "human", "ai":
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -68,7 +61,7 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var description, sql string
-	args := []any{data.HoleID, data.LangID, data.Scoring, pager.PerPage, data.Pager.Offset, aiFilter}
+	args := []any{data.HoleID, data.LangID, data.Scoring, pager.PerPage, data.Pager.Offset, data.AI}
 
 	// 1. Determine SQL and base Description based on Type
 	switch data.Type {
@@ -85,7 +78,7 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 			     WHERE $1 IN ('all', hole::text)
 			       AND $2 IN ('all', lang::text)
 			       AND $3 IN ('all', scoring::text)
-			       AND uses_ai IS NOT DISTINCT FROM $6
+			       AND ai_filter = $6
 			  GROUP BY user_id
 			) SELECT RANK() OVER(
 			             ORDER BY gold DESC, diamond DESC, silver DESC, bronze DESC
@@ -109,7 +102,7 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 			       AND $1 IN ('all', hole::text)
 			       AND $2 IN ('all', lang::text)
 			       AND $3 IN ('all', scoring::text)
-			       AND uses_ai IS NOT DISTINCT FROM $6
+			       AND ai_filter = $6
 			  GROUP BY hole, lang, scoring
 			) SELECT avatar_url, country_flag, name,
 			         hole, lang, scoring, count,
@@ -134,7 +127,7 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 			      AND $1 IN ('all', hole::text)
 			      AND $2 IN ('all', lang::text)
 			      AND $3 IN ('all', scoring::text)
-			      AND uses_ai IS NOT DISTINCT FROM $6
+			      AND ai_filter = $6
 			 GROUP BY hole, lang, scoring
 				HAVING COUNT(*) > 1
 			 ORDER BY rank, hole, lang, scoring
@@ -160,7 +153,7 @@ func rankingsMedalsGET(w http.ResponseWriter, r *http.Request) {
 			      AND $1 IN ('all', hole::text)
 			      AND $2 IN ('all', lang::text)
 			      AND $3 IN ('all', scoring::text)
-			      AND medals.uses_ai IS NOT DISTINCT FROM $6
+			      AND ai_filter = $6
 			 ORDER BY rank, hole, lang, scoring, name
 			    LIMIT $4 OFFSET $5`
 

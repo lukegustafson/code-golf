@@ -1,5 +1,7 @@
 CREATE EXTENSION citext;
 
+CREATE TYPE ai_filter AS ENUM ('ai', 'all', 'human');
+
 CREATE TYPE cheevo AS ENUM (
     '0xdead', '4×4', '8-bit-wonder', 'aged-like-fine-wine', 'alchemist',
     'alphabet-soup', 'archivist', 'assembly-required', 'bakers-dozen',
@@ -309,34 +311,35 @@ CREATE VIEW stable_passing_solutions AS
       WHERE holes.experiment = 0 AND langs.experiment = 0 AND NOT failing;
 
 CREATE MATERIALIZED VIEW medals AS WITH solutions AS (
-    SELECT user_id, hole, lang, scoring, submitted, uses_ai,
+    SELECT user_id, hole, lang, scoring, submitted,
+           CASE WHEN uses_ai THEN 'ai'::ai_filter ELSE 'human'::ai_filter END ai_filter,
            CASE WHEN scoring = 'bytes' THEN bytes ELSE chars END strokes
       FROM stable_passing_solutions
       JOIN users ON id = user_id
 ), ranks AS (
     SELECT user_id, hole, lang, scoring, submitted, strokes,
-           NULL::bool uses_ai,
+           'all'::ai_filter ai_filter,
            COUNT(*) OVER (PARTITION BY hole, lang, scoring),
            RANK() OVER (PARTITION BY hole, lang, scoring ORDER BY strokes)
       FROM solutions
      UNION ALL
     SELECT user_id, hole, lang, scoring, submitted, strokes,
-           uses_ai,
-           COUNT(*) OVER (PARTITION BY hole, lang, scoring, uses_ai),
-           RANK() OVER (PARTITION BY hole, lang, scoring, uses_ai ORDER BY strokes)
+           ai_filter,
+           COUNT(*) OVER (PARTITION BY hole, lang, scoring, ai_filter),
+           RANK() OVER (PARTITION BY hole, lang, scoring, ai_filter ORDER BY strokes)
       FROM solutions
-) SELECT user_id, hole, lang, scoring, submitted, strokes, uses_ai,
+) SELECT user_id, hole, lang, scoring, submitted, strokes, ai_filter,
          (enum_range(NULL::medal))[rank + 2] medal
     FROM ranks
    WHERE rank < 4
    UNION ALL
-  SELECT MIN(user_id) user_id, hole, lang, scoring, MIN(submitted), MIN(strokes), uses_ai, 'diamond'::medal
+  SELECT MIN(user_id) user_id, hole, lang, scoring, MIN(submitted), MIN(strokes), ai_filter, 'diamond'::medal
     FROM ranks
    WHERE rank = 1
-GROUP BY hole, lang, scoring, uses_ai
+GROUP BY hole, lang, scoring, ai_filter
   HAVING COUNT(*) = 1
    UNION ALL
-  SELECT user_id, hole, lang, scoring, submitted, strokes, uses_ai, 'unicorn'::medal
+  SELECT user_id, hole, lang, scoring, submitted, strokes, ai_filter, 'unicorn'::medal
     FROM ranks
    WHERE count = 1;
 
@@ -404,7 +407,7 @@ CREATE MATERIALIZED VIEW points AS WITH max_points_per_hole AS (
 GROUP BY user_id, scoring;
 
 -- Needed to refresh concurrently
-CREATE UNIQUE INDEX   medals_key ON   medals(user_id, hole, lang, scoring, medal, uses_ai);
+CREATE UNIQUE INDEX   medals_key ON   medals(user_id, hole, lang, scoring, medal, ai_filter);
 CREATE UNIQUE INDEX   points_key ON   points(user_id, scoring);
 CREATE UNIQUE INDEX rankings_key ON rankings(user_id, hole, lang, scoring);
 
